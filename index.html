@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pro Expense Tracker</title>
+    <style>
+        :root {
+            --bg: #f4f7f6;
+            --card: #ffffff;
+            --text: #333333;
+            --border: #dddddd;
+            --primary: #4a90e2;
+            --success: #2ecc71;
+            --danger: #e74c3c;
+        }
+
+        body.dark-mode {
+            --bg: #1a1a1b;
+            --card: #2d2d2e;
+            --text: #e1e1e1;
+            --border: #404040;
+        }
+
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            display: flex;
+            justify-content: center;
+            padding: 20px;
+            transition: all 0.3s ease;
+            margin: 0;
+        }
+
+        .container {
+            background: var(--card);
+            width: 100%;
+            max-width: 480px;
+            padding: 2rem;
+            border-radius: 16px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            border: 1px solid var(--border);
+        }
+
+        /* Budget & Summary */
+        .budget-section {
+            background: var(--bg);
+            padding: 15px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+        }
+
+        .progress-bg {
+            background: #e0e0e0;
+            height: 10px;
+            border-radius: 5px;
+            overflow: hidden;
+            margin: 10px 0;
+        }
+
+        #progress-bar {
+            height: 100%;
+            width: 0%;
+            background: var(--success);
+            transition: width 0.5s ease;
+        }
+
+        .over-budget { background: var(--danger) !important; }
+
+        .summary-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .summary-box {
+            background: var(--card);
+            padding: 12px;
+            border-radius: 8px;
+            text-align: center;
+            border: 1px solid var(--border);
+        }
+
+        /* Controls */
+        input, select, .btn {
+            width: 100%;
+            padding: 12px;
+            margin: 5px 0;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--card);
+            color: var(--text);
+            box-sizing: border-box;
+        }
+
+        .btn-primary { background: var(--primary); color: white; border: none; font-weight: bold; cursor: pointer; }
+        .btn-export { background: var(--success); color: white; border: none; margin-top: 10px; cursor: pointer; }
+
+        .filter-bar {
+            display: flex;
+            gap: 5px;
+            background: var(--bg);
+            padding: 5px;
+            border-radius: 8px;
+            margin: 15px 0;
+        }
+
+        .filter-btn {
+            flex: 1;
+            padding: 8px;
+            border: none;
+            background: transparent;
+            color: var(--text);
+            cursor: pointer;
+            font-size: 0.8rem;
+            border-radius: 6px;
+        }
+
+        .filter-btn.active { background: var(--card); box-shadow: 0 2px 4px rgba(0,0,0,0.1); font-weight: bold; }
+
+        /* List Items */
+        .history-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px;
+            margin-bottom: 8px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .date-label { font-size: 0.7rem; opacity: 0.6; display: block; }
+        .theme-toggle { position: fixed; top: 20px; right: 20px; cursor: pointer; font-size: 1.5rem; background: none; border: none; }
+    </style>
+</head>
+<body>
+
+<button class="theme-toggle" onclick="toggleDarkMode()">🌓</button>
+
+<div class="container">
+    <h2>Expense Tracker</h2>
+
+    <div class="budget-section">
+        <div style="display:flex; justify-content:space-between">
+            <small>Monthly Budget: <b id="budget-label">$2000</b></small>
+            <small id="percent-label">0%</small>
+        </div>
+        <div class="progress-bg"><div id="progress-bar"></div></div>
+        <input type="range" id="budget-slider" min="500" max="10000" step="100" value="2000">
+    </div>
+
+    <div class="summary-grid">
+        <div class="summary-box">
+            <small>Filtered Total</small>
+            <div id="total-val" style="font-weight:bold; color:var(--primary)">$0.00</div>
+        </div>
+        <div class="summary-box">
+            <small>Transactions</small>
+            <div id="count-val" style="font-weight:bold">0</div>
+        </div>
+    </div>
+
+    <form id="exp-form">
+        <input type="date" id="date" required>
+        <input type="text" id="desc" placeholder="Description" required>
+        <div style="display:flex; gap:10px">
+            <input type="number" id="amount" placeholder="Amount" step="0.01" required>
+            <select id="category">
+                <option value="Food">🍔 Food</option>
+                <option value="Bills">💸 Bills</option>
+                <option value="Transport">🚗 Transport</option>
+                <option value="Fun">🎉 Fun</option>
+            </select>
+        </div>
+        <button type="submit" class="btn-primary btn">Add Expense</button>
+    </form>
+
+    <div class="filter-bar" id="filters">
+        <button class="filter-btn active" data-filter="all">All</button>
+        <button class="filter-btn" data-filter="today">Today</button>
+        <button class="filter-btn" data-filter="month">Month</button>
+    </div>
+
+    <div id="list"></div>
+    <button class="btn-export btn" onclick="exportCSV()">💾 Download CSV</button>
+</div>
+
+<script>
+    let transactions = JSON.parse(localStorage.getItem('final_expenses')) || [];
+    let currentFilter = 'all';
+    let monthlyBudget = localStorage.getItem('budget_limit') || 2000;
+
+    const form = document.getElementById('exp-form');
+    document.getElementById('date').valueAsDate = new Date();
+
+    function updateUI() {
+        const list = document.getElementById('list');
+        list.innerHTML = '';
+        let total = 0;
+        let count = 0;
+        const now = new Date();
+
+        transactions.sort((a,b) => new Date(b.date) - new Date(a.date)).forEach((t, i) => {
+            const tDate = new Date(t.date);
+            let show = currentFilter === 'all' || 
+                (currentFilter === 'today' && tDate.toDateString() === now.toDateString()) ||
+                (currentFilter === 'month' && tDate.getMonth() === now.getMonth());
+
+            if (show) {
+                const item = document.createElement('div');
+                item.className = 'history-item';
+                item.innerHTML = `
+                    <div><span class="date-label">${t.date}</span><b>${t.desc}</b> <small>(${t.cat})</small></div>
+                    <div>$${t.amount.toFixed(2)} <button onclick="remove(${i})" style="color:red; border:none; background:none; cursor:pointer">✕</button></div>
+                `;
+                list.appendChild(item);
+                total += t.amount;
+                count++;
+            }
+        });
+
+        document.getElementById('total-val').innerText = `$${total.toFixed(2)}`;
+        document.getElementById('count-val').innerText = count;
+        
+        // Update Budget Bar
+        const monthlyTotal = transactions.filter(t => new Date(t.date).getMonth() === now.getMonth()).reduce((s, t) => s + t.amount, 0);
+        const percent = Math.min((monthlyTotal / monthlyBudget) * 100, 100);
+        document.getElementById('progress-bar').style.width = percent + '%';
+        document.getElementById('progress-bar').className = percent > 90 ? 'over-budget' : '';
+        document.getElementById('percent-label').innerText = Math.round(percent) + '%';
+        document.getElementById('budget-label').innerText = `$${monthlyBudget}`;
+
+        localStorage.setItem('final_expenses', JSON.stringify(transactions));
+    }
+
+    form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        transactions.push({
+            date: document.getElementById('date').value,
+            desc: document.getElementById('desc').value,
+            amount: parseFloat(document.getElementById('amount').value),
+            cat: document.getElementById('category').value
+        });
+        updateUI();
+        form.reset();
+        document.getElementById('date').valueAsDate = new Date();
+    });
+
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            currentFilter = btn.dataset.filter;
+            updateUI();
+        });
+    });
+
+    document.getElementById('budget-slider').addEventListener('input', (e) => {
+        monthlyBudget = e.target.value;
+        localStorage.setItem('budget_limit', monthlyBudget);
+        updateUI();
+    });
+
+    function remove(i) { transactions.splice(i, 1); updateUI(); }
+
+    function toggleDarkMode() {
+        document.body.classList.toggle('dark-mode');
+        localStorage.setItem('theme', document.body.classList.contains('dark-mode') ? 'dark' : 'light');
+    }
+
+    if (localStorage.getItem('theme') === 'dark') document.body.classList.add('dark-mode');
+
+    function exportCSV() {
+        let csv = "Date,Desc,Category,Amount\n" + transactions.map(t => `${t.date},${t.desc},${t.cat},${t.amount}`).join("\n");
+        const blob = new Blob([csv], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'expenses.csv';
+        a.click();
+    }
+
+    updateUI();
+</script>
+</body>
+</html>
